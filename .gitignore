@@ -1,4 +1,2 @@
 target/
-*.safetensors
-reference.json
-rust.json
+maia3-5m.pt

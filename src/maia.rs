@@ -3,7 +3,6 @@
 //! attention bias, RMS norm, GELU, no qkv biases), in float32 on one core.
 //! Only the move head is computed; the value and think heads are unused.
 
-use std::collections::HashMap;
 
 use shakmaty::{uci::UciMove, Board, Chess, Color, Move, Position, Role, Square};
 
@@ -21,8 +20,9 @@ const IN: usize = 12 * HISTORY + 2 * EMB; // token_projection's input
 /// promotions from the seventh rank to the eighth, from the mover's side.
 pub const MOVES: usize = 64 * 64 + 8 * 8 * 4;
 
-/// The weights export.py writes, embedded in the binary.
-static WEIGHTS: &[u8] = include_bytes!("../maia3-5m.safetensors");
+/// Maia-3 5M's checkpoint, maia3-5m.pt as Hugging Face serves it, embedded
+/// in the binary (the README says how to get it).
+static WEIGHTS: &[u8] = include_bytes!("../maia3-5m.pt");
 
 struct Block {
     in_proj: Vec<f32>,
@@ -57,44 +57,19 @@ pub struct Maia {
     promo: Vec<f32>,
 }
 
-/// Reads the safetensors file: an 8-byte header length, a JSON header
-/// naming each tensor's shape and byte range, then little-endian floats.
-fn tensors(bytes: &[u8]) -> HashMap<String, (Vec<usize>, Vec<f32>)> {
-    let n = u64::from_le_bytes(bytes[..8].try_into().unwrap()) as usize;
-    let head: serde_json::Value = serde_json::from_slice(&bytes[8..8 + n]).expect("weights header");
-    let data = &bytes[8 + n..];
-    let mut out = HashMap::new();
-    for (name, t) in head.as_object().unwrap() {
-        if name == "__metadata__" {
-            continue;
-        }
-        assert_eq!(t["dtype"], "F32", "{name} is not float32");
-        let shape: Vec<usize> = t["shape"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|d| d.as_u64().unwrap() as usize)
-            .collect();
-        let at = &t["data_offsets"];
-        let (a, b) = (
-            at[0].as_u64().unwrap() as usize,
-            at[1].as_u64().unwrap() as usize,
-        );
-        let v: Vec<f32> = data[a..b]
-            .chunks_exact(4)
-            .map(|c| f32::from_le_bytes(c.try_into().unwrap()))
-            .collect();
-        assert_eq!(v.len(), shape.iter().product::<usize>(), "{name}'s size");
-        out.insert(name.clone(), (shape, v));
-    }
-    out
-}
-
 impl Maia {
     pub fn load() -> Maia {
-        let mut t = tensors(WEIGHTS);
+        let mut t = crate::pt::tensors(WEIGHTS).unwrap_or_else(|e| panic!("maia3-5m.pt: {e}"));
+        // Each layer's GAB weight is the one shared weight: the checkpoint
+        // keeps them on one storage, under smolgen's names.
+        let shared = t["smolgen_shared_weight"].2.clone();
+        for i in 0..BLOCKS {
+            let name = format!("transformer.layers.{i}.self_attn.smolgen_weight");
+            let (_, _, key) = t.remove(&name).unwrap_or_else(|| panic!("weights lack {name}"));
+            assert_eq!(key, shared, "{name} is not the shared weight");
+        }
         let mut take = |name: &str, shape: &[usize]| -> Vec<f32> {
-            let (s, v) = t
+            let (s, v, _) = t
                 .remove(name)
                 .unwrap_or_else(|| panic!("weights lack {name}"));
             assert_eq!(s, shape, "{name}'s shape");
@@ -125,7 +100,7 @@ impl Maia {
             })
             .collect();
         Maia {
-            gab: take("gab_shared_weight", &[64 * 64, GEN]),
+            gab: take("smolgen_shared_weight", &[64 * 64, GEN]),
             elo_low: take("elo_embedding_low.weight", &[1, EMB]),
             elo_high: take("elo_embedding_high.weight", &[1, EMB]),
             proj_w: take("token_projection.weight", &[DIM, IN]),

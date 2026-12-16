@@ -9,8 +9,12 @@
 //! It reads mammals.csv from the folder it is started in, as engine.py reads
 //! the one beside it. Set ENGINE_SEED to a number to make its picks and
 //! think times repeat, for tests.
+//!
+//! mammal-chess-engine --check reference.json   compare its odds with Maia-3's
+//! mammal-chess-engine --positions N SEED       new positions to check on
 
 mod maia;
+mod pt;
 mod rules;
 
 use std::collections::HashMap;
@@ -357,52 +361,148 @@ fn serve(engine: &mut Engine, mut s: TcpStream) -> std::io::Result<()> {
     Ok(())
 }
 
-/// mammal-chess-engine --probs positions.json: the probability Maia-3 gives each legal
-/// move, at each of the mammals' settings and THINK_ELO, for each position
-/// (a list of move lists), as reference.py writes torch's, to compare.
-fn probs(path: &str) {
-    let elos: Vec<i64> = vec![0, 100, 200, 280, 370, 455, 540, 645, 800, 1150];
-    let maia = maia::Maia::load();
-    let all: Vec<Vec<String>> =
-        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let mut out = vec![];
-    for moves in all {
-        let g = rules::Game::replay(&moves).unwrap();
-        let pos = g.now();
-        let tokens = maia::tokens(&g.positions);
-        let rows: Vec<Vec<f64>> = elos
-            .iter()
-            .map(|&e| {
-                let l = maia.logits(&tokens, e);
-                softmax(
-                    &pos.legal_moves()
-                        .iter()
-                        .map(|m| l[maia::index(pos, m)] as f64)
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .collect();
-        let mut legal = serde_json::Map::new();
-        for (k, m) in pos.legal_moves().iter().enumerate() {
+/// The probability Maia-3 gives each legal move after `moves`, at each of
+/// `elos`: the legal moves in uci, and for each its odds at each setting.
+fn odds(maia: &maia::Maia, moves: &[String], elos: &[i64]) -> Result<Vec<(String, Vec<f64>)>, String> {
+    let g = rules::Game::replay(moves)?;
+    let pos = g.now();
+    let tokens = maia::tokens(&g.positions);
+    let rows: Vec<Vec<f64>> = elos
+        .iter()
+        .map(|&e| {
+            let l = maia.logits(&tokens, e);
+            softmax(
+                &pos.legal_moves()
+                    .iter()
+                    .map(|m| l[maia::index(pos, m)] as f64)
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    Ok(pos
+        .legal_moves()
+        .iter()
+        .enumerate()
+        .map(|(k, m)| {
             let (f, t, p) = rules::squares(m);
-            let uci = format!(
-                "{f}{t}{}",
-                p.map(|r| r.char().to_string()).unwrap_or_default()
-            );
-            legal.insert(uci, json!(rows.iter().map(|r| r[k]).collect::<Vec<_>>()));
-        }
-        out.push(json!({"moves": moves, "elos": elos, "legal": legal}));
+            let uci = format!("{f}{t}{}", p.map(|r| r.char().to_string()).unwrap_or_default());
+            (uci, rows.iter().map(|r| r[k]).collect())
+        })
+        .collect())
+}
+
+/// A number to two significant digits, as Python's "{:.2g}" writes it.
+fn g2(x: f64) -> String {
+    if x == 0.0 {
+        return "0".into();
     }
-    println!("{}", Value::Array(out));
+    let e = format!("{x:.1e}");
+    let (mant, exp) = e.split_once('e').unwrap();
+    let exp: i32 = exp.parse().unwrap();
+    let trim = |s: String| {
+        if s.contains('.') {
+            s.trim_end_matches('0').trim_end_matches('.').to_string()
+        } else {
+            s
+        }
+    };
+    if (-4..2).contains(&exp) {
+        trim(format!("{x:.*}", (1 - exp).max(0) as usize))
+    } else {
+        format!("{}e{}{:02}", trim(mant.to_string()), if exp < 0 { '-' } else { '+' }, exp.abs())
+    }
+}
+
+/// mammal-chess-engine --check reference.json: computes its own odds on the
+/// file's positions, at the file's settings, and compares them with the
+/// file's, which reference.py writes from Maia-3 in torch. It prints how far
+/// apart they are and how often the likeliest move agrees, and exits 1 when
+/// any odds differ by more than 0.0001, or a likeliest move or a legal move
+/// differs.
+fn check(path: &str) -> i32 {
+    let maia = maia::Maia::load();
+    let all: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap())
+        .unwrap_or_else(|e| panic!("{path}: {e}"));
+    let (mut worst, mut n, mut tops, mut same, mut bad) = (0f64, 0usize, 0usize, 0usize, 0usize);
+    for row in &all {
+        let moves: Vec<String> = serde_json::from_value(row["moves"].clone()).expect("each row has its moves");
+        let elos: Vec<i64> = serde_json::from_value(row["elos"].clone()).expect("each row has its elos");
+        let theirs = row["legal"].as_object().expect("each row has its legal moves");
+        let ours = odds(&maia, &moves, &elos).unwrap_or_else(|e| panic!("{moves:?}: {e}"));
+        let mine: HashMap<&str, &Vec<f64>> = ours.iter().map(|(m, o)| (m.as_str(), o)).collect();
+        if mine.len() != theirs.len() || theirs.keys().any(|m| !mine.contains_key(m.as_str())) {
+            println!("legal moves differ after {}", moves.join(" "));
+            bad += 1;
+            continue;
+        }
+        for k in 0..elos.len() {
+            let at = |o: &Value| o[k].as_f64().expect("odds are numbers");
+            for (m, o) in theirs {
+                worst = worst.max((at(o) - mine[m.as_str()][k]).abs());
+                n += 1;
+            }
+            // The first of the likeliest, in each one's own order, as
+            // Python's max() picks it.
+            let top_theirs = theirs.iter().fold(None, |b: Option<(&str, f64)>, (m, o)| match b {
+                Some((_, p)) if p >= at(o) => b,
+                _ => Some((m.as_str(), at(o))),
+            });
+            let top_mine = ours.iter().fold(None, |b: Option<(&str, f64)>, (m, o)| match b {
+                Some((_, p)) if p >= o[k] => b,
+                _ => Some((m.as_str(), o[k])),
+            });
+            tops += 1;
+            same += (top_theirs.map(|t| t.0) == top_mine.map(|t| t.0)) as usize;
+        }
+    }
+    println!(
+        "{} positions, {n} odds: the largest difference is {}; the likeliest move agrees in {same} of {tops}",
+        all.len(),
+        g2(worst)
+    );
+    if worst <= 1e-4 && same == tops && bad == 0 { 0 } else { 1 }
+}
+
+/// mammal-chess-engine --positions N SEED: N positions to check the odds on,
+/// as JSON move lists: the start, then random legal games from SEED, each cut
+/// at a random length from 1 to 119 moves, keeping those not over.
+fn positions(n: usize, seed: u64) {
+    let mut rng = Rng::new(seed);
+    let mut out: Vec<Vec<String>> = vec![vec![]];
+    while out.len() < n {
+        let mut pos = shakmaty::Chess::default();
+        let mut moves = vec![];
+        let len = 1 + (rng.uniform() * 119.0) as usize;
+        for _ in 0..len {
+            let legal = pos.legal_moves();
+            if legal.is_empty() {
+                break;
+            }
+            let m = legal[(rng.uniform() * legal.len() as f64) as usize].clone();
+            let (f, t, p) = rules::squares(&m);
+            moves.push(format!("{f}{t}{}", p.map(|r| r.char().to_string()).unwrap_or_default()));
+            pos = pos.play(&m).unwrap();
+        }
+        if !pos.is_game_over() {
+            out.push(moves);
+        }
+    }
+    println!("{}", json!(out));
 }
 
 fn main() {
-    if std::env::args().nth(1).as_deref() == Some("--probs") {
-        return probs(
-            &std::env::args()
-                .nth(2)
-                .expect("mammal-chess-engine --probs positions.json"),
-        );
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(|a| a.as_str()) {
+        Some("--check") => {
+            std::process::exit(check(args.get(2).expect("mammal-chess-engine --check reference.json")))
+        }
+        Some("--positions") => {
+            let usage = "mammal-chess-engine --positions N SEED";
+            let n = args.get(2).and_then(|a| a.parse().ok()).expect(usage);
+            let seed = args.get(3).and_then(|a| a.parse().ok()).expect(usage);
+            return positions(n, seed);
+        }
+        _ => {}
     }
     let port: u16 = std::env::args()
         .nth(1)

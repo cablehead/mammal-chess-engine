@@ -6,8 +6,8 @@ Run with a Python that has Maia-3 installed:
 positions.json is a list of move lists (uci, from the start). For each, at
 the settings the mammals use and at THINK_ELO, it writes the probability
 torch gives every legal move: Maia-3 with --use-uci-history, float32 on the
-CPU, legal moves only. `mammal-chess-engine --probs positions.json` writes
-the same from the engine, and check.py compares the two.
+CPU, legal moves only. `mammal-chess-engine --check reference.json` computes
+the same odds and compares them.
 """
 import json
 import sys

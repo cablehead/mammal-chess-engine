@@ -1,13 +1,13 @@
 //! The rules and the mammals' moves for the web app, as one program: a
 //! small HTTP service on 127.0.0.1 that serve.nu asks, answering as
-//! brain.py does. usage: brain [PORT]   (3181)
+//! the app's engine.py does. usage: mammal-chess-engine [PORT]   (3181)
 //!
 //! POST /state {"moves": [uci, ...]}  the position after those moves.
 //! POST /reply {"moves": [...], "mammal": "hedgehog", "think": 75}  the
 //!     mammal's next move, and how long it thinks before it plays it, in ms.
 //!
-//! It reads mammals.csv from the folder it is started in, as brain.py reads
-//! the one beside it. Set BRAIN_SEED to a number to make its picks and
+//! It reads mammals.csv from the folder it is started in, as engine.py reads
+//! the one beside it. Set ENGINE_SEED to a number to make its picks and
 //! think times repeat, for tests.
 
 mod maia;
@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 use shakmaty::Position;
 
 // THINK: how long a person thinks at a position, fitted on Lichess rapid
-// games between players rated 700 to 1400 (brain.py has the fit):
+// games between players rated 700 to 1400 (engine.py has the fit):
 //   log(seconds + 1) = A + B * entropy + C * (the first 8 moves each)
 // varied by N(0, SPREAD) for a mammal, then times its pace.
 const THINK_A: f64 = 1.41;
@@ -123,13 +123,13 @@ impl Rng {
     }
 }
 
-struct Brain {
+struct Engine {
     maia: maia::Maia,
     mammals: HashMap<String, Mammal>,
     rng: Rng,
 }
 
-impl Brain {
+impl Engine {
     /// Maia-3's move for the mammal, how spread the odds are for a
     /// THINK_ELO player (entropy, in nats), and how many moves are legal.
     fn look(&mut self, g: &rules::Game, m: &Mammal) -> Result<(String, f64, usize), String> {
@@ -295,7 +295,7 @@ fn respond(s: &mut TcpStream, code: u16, kind: &str, body: &[u8]) {
 }
 
 /// One request on one connection, as Python's HTTPServer takes them.
-fn serve(brain: &mut Brain, mut s: TcpStream) -> std::io::Result<()> {
+fn serve(engine: &mut Engine, mut s: TcpStream) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(30)))?;
     let mut r = BufReader::new(s.try_clone()?);
     let mut line = String::new();
@@ -344,7 +344,7 @@ fn serve(brain: &mut Brain, mut s: TcpStream) -> std::io::Result<()> {
     };
     let out = match path {
         "/state" => moves_of(&body).and_then(|m| rules::state(&m)),
-        "/reply" => brain.reply(&body),
+        "/reply" => engine.reply(&body),
         _ => {
             respond(&mut s, 404, "text/plain", b"Not Found");
             return Ok(());
@@ -357,7 +357,7 @@ fn serve(brain: &mut Brain, mut s: TcpStream) -> std::io::Result<()> {
     Ok(())
 }
 
-/// brain --probs positions.json: the probability Maia-3 gives each legal
+/// mammal-chess-engine --probs positions.json: the probability Maia-3 gives each legal
 /// move, at each of the mammals' settings and THINK_ELO, for each position
 /// (a list of move lists), as reference.py writes torch's, to compare.
 fn probs(path: &str) {
@@ -401,16 +401,16 @@ fn main() {
         return probs(
             &std::env::args()
                 .nth(2)
-                .expect("brain --probs positions.json"),
+                .expect("mammal-chess-engine --probs positions.json"),
         );
     }
     let port: u16 = std::env::args()
         .nth(1)
         .map(|p| p.parse().expect("the port is a number"))
         .unwrap_or(3181);
-    let seed = std::env::var("BRAIN_SEED")
+    let seed = std::env::var("ENGINE_SEED")
         .ok()
-        .map(|s| s.parse().expect("BRAIN_SEED is a number"))
+        .map(|s| s.parse().expect("ENGINE_SEED is a number"))
         .unwrap_or_else(|| {
             let t = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -418,16 +418,16 @@ fn main() {
             t.as_nanos() as u64 ^ ((std::process::id() as u64) << 32)
         });
     let csv =
-        std::fs::read_to_string("mammals.csv").expect("mammals.csv in the folder brain starts in");
-    let mut brain = Brain {
+        std::fs::read_to_string("mammals.csv").expect("mammals.csv in the folder mammal-chess-engine starts in");
+    let mut engine = Engine {
         maia: maia::Maia::load(),
         mammals: mammals(&csv),
         rng: Rng::new(seed),
     };
     let listener =
         TcpListener::bind(("127.0.0.1", port)).unwrap_or_else(|e| panic!("127.0.0.1:{port}: {e}"));
-    eprintln!("brain on 127.0.0.1:{port}");
+    eprintln!("mammal-chess-engine on 127.0.0.1:{port}");
     for s in listener.incoming().flatten() {
-        let _ = serve(&mut brain, s);
+        let _ = serve(&mut engine, s);
     }
 }

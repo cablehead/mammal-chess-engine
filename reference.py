@@ -1,13 +1,13 @@
-"""Reference odds from Maia-3 in torch, to check the brain against. Run with
-a Python that has Maia-3 installed:
+"""Reference odds from Maia-3 in torch, to check mammal-chess-engine against.
+Run with a Python that has Maia-3 installed:
 
     python reference.py positions.json > reference.json
 
 positions.json is a list of move lists (uci, from the start). For each, at
 the settings the mammals use and at THINK_ELO, it writes the probability
 torch gives every legal move: Maia-3 with --use-uci-history, float32 on the
-CPU, legal moves only. `brain --probs positions.json` writes the same from
-the brain, and check.py compares the two.
+CPU, legal moves only. `mammal-chess-engine --probs positions.json` writes
+the same from the engine, and check.py compares the two.
 """
 import json
 import sys

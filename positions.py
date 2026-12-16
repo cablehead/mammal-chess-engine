@@ -1,4 +1,4 @@
-"""Writes positions.json, the positions check.py compares the brain on:
+"""Writes positions.json, the positions check.py compares the engine on:
 random legal games from a fixed seed, each cut at a random length, plus the
 start. Run with a Python that has python-chess:
 

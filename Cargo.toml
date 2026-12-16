@@ -1,5 +1,5 @@
 [package]
-name = "brain"
+name = "mammal-chess-engine"
 version = "0.1.0"
 edition = "2021"
 description = "The rules and the mammals' moves for Chess with Mammals: Maia-3 5M and the game's rules in one program"

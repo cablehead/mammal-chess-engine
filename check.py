@@ -1,7 +1,7 @@
-"""Compares the brain's odds with Maia-3's in torch:
+"""Compares mammal-chess-engine's odds with Maia-3's in torch:
 
     python reference.py positions.json > reference.json
-    ./target/release/brain --probs positions.json > rust.json
+    ./target/release/mammal-chess-engine --probs positions.json > rust.json
     python check.py reference.json rust.json
 
 It prints how far apart the two are on every legal move at every setting,

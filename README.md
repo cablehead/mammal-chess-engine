@@ -1,6 +1,6 @@
-# mammal-chess-brain
+# mammal-chess-engine
 
-mammal-chess-brain is the HTTP service behind Chess with Mammals, a chess game where you play against animals of different strengths. It checks each move against the rules of chess, and picks each animal's moves with [Maia-3](https://github.com/CSSLab/maia3). Maia-3 is a neural network trained to play like people of a given rating. The service runs as one binary, with Maia-3's weights built in.
+mammal-chess-engine is the HTTP service behind Chess with Mammals, a chess game where you play against animals of different strengths. It checks each move against the rules of chess, and picks each animal's moves with [Maia-3](https://github.com/CSSLab/maia3). Maia-3 is a neural network trained to play like people of a given rating. The service runs as one binary, with Maia-3's weights built in.
 
 ## Routes
 
@@ -24,11 +24,11 @@ POST /reply {"moves": [uci, ...], "mammal": animal, "think": percent}
 - A move list with an illegal move gets a 400 with the reason.
 
 ```
-brain [PORT]                   serve on 127.0.0.1:PORT (3181)
-brain --probs positions.json   print Maia-3's odds for every legal move in each position
+mammal-chess-engine [PORT]                   serve on 127.0.0.1:PORT (3181)
+mammal-chess-engine --probs positions.json   print Maia-3's odds for every legal move in each position
 ```
 
-The service reads `mammals.csv` from the folder it starts in. Each row gives an animal's `setting`, the rating passed to Maia-3, its `temperature` and its `pace`. Setting `BRAIN_SEED` to a number makes its moves and waits repeat, for tests.
+The service reads `mammals.csv` from the folder it starts in. Each row gives an animal's `setting`, the rating passed to Maia-3, its `temperature` and its `pace`. Setting `ENGINE_SEED` to a number makes its moves and waits repeat, for tests.
 
 ## Code
 
@@ -54,7 +54,7 @@ The Linux build needs only `rustup target add x86_64-unknown-linux-musl`. `.carg
 
 ```
 python reference.py positions.json > reference.json
-./target/release/brain --probs positions.json > rust.json
+./target/release/mammal-chess-engine --probs positions.json > rust.json
 python check.py reference.json rust.json
 ```
 

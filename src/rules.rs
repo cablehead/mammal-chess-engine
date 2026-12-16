@@ -1,4 +1,4 @@
-//! The game's rules, as brain.py's state() answers them with python-chess:
+//! The game's rules, as engine.py's state() answers them with python-chess:
 //! the same fields, keys in the same order, and the same results.
 
 use serde_json::{json, Map, Value};

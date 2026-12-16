@@ -1,0 +1,20 @@
+[package]
+name = "brain"
+version = "0.1.0"
+edition = "2021"
+description = "The rules and the mammals' moves for Chess with Mammals: Maia-3 5M and the game's rules in one program"
+publish = false
+
+[dependencies]
+shakmaty = "0.27"
+serde = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+matrixmultiply = "0.3"
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

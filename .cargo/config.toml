@@ -1,0 +1,5 @@
+# The site's machine is Linux on x86_64. The musl target links statically,
+# and rust-lld links it from this Mac with no C toolchain: the crate has no
+# C code, and the target brings its own musl crt and libc.
+[target.x86_64-unknown-linux-musl]
+linker = "rust-lld"

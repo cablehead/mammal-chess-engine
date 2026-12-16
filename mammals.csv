@@ -1,0 +1,11 @@
+animal,setting,temperature,pace
+fox,0,1.75,0.4
+hedgehog,0,1.25,1.1
+cow,100,1,1.5
+dog,200,1,0.6
+otter,280,1,0.7
+badger,370,1,1.4
+pig,455,1,0.6
+cat,540,1,1
+mole,645,1,2
+rabbit,800,1,1.2
